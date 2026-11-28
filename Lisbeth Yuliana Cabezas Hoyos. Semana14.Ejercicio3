@@ -1,0 +1,25 @@
+#include <stdio.h>
+
+int sumaArreglo(int *arr, int n) {
+    int suma = 0;
+    for (int i = 0; i < n; i++) {
+        suma += *(arr + i);
+    }
+    return suma;
+}
+
+int main() {
+    int n;
+    printf("n: ");
+    scanf("%d", &n);
+
+    int arr[n];
+    printf("Ingresa %d numeros:\n", n);
+    for (int i = 0; i < n; i++) {
+        scanf("%d", &arr[i]);
+    }
+
+    int resultado = sumaArreglo(arr, n);
+    printf("Suma: %d\n", resultado);
+    return 0;
+}
