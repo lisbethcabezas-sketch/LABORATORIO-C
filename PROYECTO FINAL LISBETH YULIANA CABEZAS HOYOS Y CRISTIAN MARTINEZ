@@ -1,0 +1,1529 @@
+#include <stdio.h>
+#include <string.h>
+
+#define MAX_TEXTO 300
+#define MAX_CORTO 100
+#define N_DIM 6
+#define N_BLOQUES 7
+#define MAX_PREG 12
+#define N_ITEMS_TIPO 3
+#define N_ADAPT 8
+#define N_CLARIDAD 4
+#define N_BARR 6
+#define N_TIEMPO 7
+#define MAX_EVID 150
+#define MAX_PROG 64
+#define MAX_SEG 300
+#define UMBRAL_BAJO 2
+#define EDAD_MIN 10
+#define EDAD_MAX 80
+#define EDAD_MAYORIA 18
+#define EDAD_JOVEN 14
+#define MIN_SENALES 6
+#define SENALES_ALTAS 14
+
+enum { B_MODELOS, B_MEDIOS, B_HISTORIA, B_LEMA, B_RECUERDOS, B_ESCUELA, B_CIERRE };
+
+typedef struct {
+    const char *titulo;
+    const char *tag;
+    int n;
+    const char *preguntas[MAX_PREG];
+    const char *etiquetas[MAX_PREG];
+    int analiza[MAX_PREG];
+} Bloque;
+
+typedef struct {
+    char nombre[MAX_CORTO];
+    int edad;
+    int grado;
+    char institucion[MAX_CORTO];
+    char fecha[16];
+    int dia;
+    int mes;
+    int anio;
+    char orientador[MAX_CORTO];
+    char modalidad;
+    char motivo[MAX_TEXTO];
+} Datos;
+
+typedef struct {
+    char raiz[24];
+    char bloque[20];
+    int dim;
+} Evidencia;
+
+typedef struct {
+    int hits[N_DIM];
+    int total;
+    Evidencia ev[MAX_EVID];
+    int nev;
+} Narrativa;
+
+typedef struct {
+    Datos general;
+    int guardaRegistro;
+    int anonimo;
+    int cantModelos;
+    int tiempoLibre;
+    char resp[N_BLOQUES][MAX_PREG][MAX_TEXTO];
+    int riasec[N_DIM][N_ITEMS_TIPO];
+    int adapt[N_ADAPT];
+    int claridad[N_CLARIDAD];
+    int barr[N_BARR];
+    Narrativa nar;
+} Entrevista;
+
+typedef struct {
+    int test[N_DIM];
+    double comb[N_DIM];
+    int orden[N_DIM];
+    char codigo[4];
+    int empateTercero;
+    int usaRelato;
+    int nivel;
+    double adaptMedia[4];
+    double claridad;
+} Resultado;
+
+typedef struct {
+    char nombre[64];
+    char codigo[4];
+    char clave[24];
+    char mision[90];
+    int enRegion;
+    double afin;
+    int coincide;
+} Programa;
+
+typedef struct {
+    const char *nombre;
+    const char *codigo;
+    const char *clave;
+    const char *mision;
+} ProgramaBase;
+
+typedef struct {
+    const char *raiz;
+    int dim;
+} Lexema;
+
+typedef struct {
+    char id[24];
+    char nombre[80];
+    int dias;
+    char vence[16];
+    char estado;
+    int claridad;
+    char nota[120];
+} Seguimiento;
+
+int finEntrada = 0;
+Programa PROG[MAX_PROG];
+int nProg = 0;
+Seguimiento SEG[MAX_SEG];
+
+const char LETRAS[N_DIM + 1] = "RIASEC";
+
+const char *const NOMBRES_DIM[N_DIM] = {
+    "Realista", "Investigador", "Artistico", "Social", "Emprendedor", "Convencional"
+};
+
+const char *const NOMBRES_ADAPT[4] = {
+    "Preocupacion (planificar)", "Control", "Curiosidad", "Confianza"
+};
+
+const char *const ETIQ_NIVEL[3] = {
+    "BAJA (poco texto con senales: usar solo como tema de conversacion)",
+    "MEDIA (complementar con el dialogo del orientador)",
+    "ALTA (suficiente evidencia narrativa)"
+};
+
+const char *const TIEMPO_LIBRE[N_TIEMPO] = {
+    "Deporte", "Arte", "Tecnologia", "Lectura", "Redes sociales",
+    "Trabajo ocasional", "Cuidar a alguien"
+};
+
+const char *const ITEMS_RIASEC[N_DIM][N_ITEMS_TIPO] = {
+    { "Armar, reparar o construir objetos con las manos.",
+      "Trabajar al aire libre, con herramientas, maquinas o animales.",
+      "Manejar equipos tecnicos o mecanicos." },
+    { "Investigar por que ocurre un fenomeno o resolver problemas de logica.",
+      "Hacer experimentos o analizar datos para sacar conclusiones.",
+      "Leer o aprender sobre ciencia y tecnologia." },
+    { "Dibujar, escribir, componer musica o crear contenido original.",
+      "Disenar o decorar cosas con mi propio estilo.",
+      "Actuar, tocar un instrumento o expresarme artisticamente." },
+    { "Ayudar a otras personas con sus problemas o dudas.",
+      "Ensenar o explicar cosas a otros.",
+      "Trabajar en equipo cuidando el bienestar de los demas." },
+    { "Convencer a otros de una idea o liderar un grupo.",
+      "Iniciar un negocio o un proyecto propio.",
+      "Organizar un evento o tomar decisiones por un grupo." },
+    { "Organizar informacion, archivos o cuentas con orden.",
+      "Seguir procedimientos claros y revisar los detalles.",
+      "Trabajar con tablas, numeros o registros." }
+};
+
+const char *const ITEMS_ADAPT[N_ADAPT] = {
+    "Pienso en como sera mi futuro.",
+    "Siento que yo decido sobre mi futuro (no otras personas).",
+    "Me da curiosidad conocer carreras u oficios que aun no conozco.",
+    "Confio en que puedo lograr lo que me proponga estudiar.",
+    "Me preparo con anticipacion para las decisiones de estudio.",
+    "Cuando algo sale mal, busco como corregirlo.",
+    "Pregunto e investigo para conocer opciones antes de decidir.",
+    "Puedo superar los obstaculos que aparezcan en mi camino."
+};
+
+const char *const ITEMS_CLARIDAD[N_CLARIDAD] = {
+    "Tengo claro que es lo mas importante para mi al elegir que estudiar.",
+    "Tengo claras mis opciones principales (dos o tres carreras o caminos).",
+    "Se que informacion me falta para poder decidir.",
+    "Me siento tranquilo/a con la idea de decidir en los proximos meses."
+};
+
+const char *const ITEMS_BARR[N_BARR] = {
+    "Falta de dinero o recursos para estudiar",
+    "Presion de la familia sobre lo que debo estudiar",
+    "Preocuparme por el prestigio o por lo que dira la gente",
+    "No tener suficiente informacion sobre carreras y oficios",
+    "Que lo que me interesa no se ofrezca cerca de donde vivo",
+    "Miedo a equivocarme o ansiedad frente a la decision"
+};
+
+const char *const PREG_MEDIOS_JOVEN[4] = {
+    "Que programas de TV, canales de YouTube, cuentas de TikTok/Instagram o videojuegos sigues mas? ",
+    "De esos, cual es tu FAVORITO? Que te atrae mas (el tema, los personajes, la accion)? ",
+    "Que tipo de contenido o juegos evitas o te aburren por completo? ",
+    "Si tuvieras que crear tu propio videojuego, canal de YouTube o cuenta, de que trataria? "
+};
+
+const char *const PLAN[N_DIM][4] = {
+    { "Semana 1: arma o repara algo real (bicicleta, mueble, circuito simple).",
+      "Semana 2: visita un taller, granja o makerspace y pregunta como trabajan.",
+      "Semana 3: practica un deporte o actividad al aire libre de forma constante.",
+      "Semana 4: escribe que aprendiste haciendo y si te gustaria vivir de ello." },
+    { "Semana 1: realiza un experimento casero o un mini-curso de ciencia online.",
+      "Semana 2: lee un articulo de divulgacion y anota 3 preguntas que surgieron.",
+      "Semana 3: participa en una feria de ciencia o resuelve retos de logica.",
+      "Semana 4: entrevista a un profesional investigador sobre su dia tipico." },
+    { "Semana 1: retoma tu medio favorito de creacion (dibujo, musica, escritura).",
+      "Semana 2: termina una obra corta y muestrala a personas de confianza.",
+      "Semana 3: ingresa a un club o taller artistico de tu institucion o barrio.",
+      "Semana 4: inicia un portafolio con 3 piezas y anota que proceso usaste." },
+    { "Semana 1: apoya a un companero en una materia que tu dominas.",
+      "Semana 2: ensena algo que sabes a un grupo pequeno (hermanos, amigos).",
+      "Semana 3: participa en una jornada de voluntariado o apoyo escolar.",
+      "Semana 4: conversa con tu orientador sobre profesiones centradas en ayudar." },
+    { "Semana 1: escribe una idea de microemprendimiento escolar en una pagina.",
+      "Semana 2: organiza o vende algo pequeno en la feria de tu institucion.",
+      "Semana 3: entrevista a un emprendedor o lider estudiantil de tu entorno.",
+      "Semana 4: presenta tu idea a 3 personas y registra su retroalimentacion." },
+    { "Semana 1: ordena tu espacio de estudio y crea tu horario semanal.",
+      "Semana 2: lleva registro ordenado de tareas o gastos durante 7 dias.",
+      "Semana 3: aprende lo basico de una hoja de calculo y organiza tus datos.",
+      "Semana 4: explora carreras de datos, contaduria o administracion." }
+};
+
+const Bloque BLOQUES[N_BLOQUES] = {
+    { "BLOQUE 1: MODELOS A SEGUIR", "B1 Modelos", 9,
+      { "A quien admirabas mucho cuando eras mas pequeno/a? (alguien real o de ficcion): ",
+        "Modelo 1 - nombre o personaje: ",
+        "Modelo 1 - que cualidades admiras de el/ella? ",
+        "Modelo 2 - nombre o personaje: ",
+        "Modelo 2 - que cualidades admiras de el/ella? ",
+        "Modelo 3 - nombre o personaje: ",
+        "Modelo 3 - que cualidades admiras de el/ella? ",
+        "Si pudieras parecerte a alguno de ellos hoy, en que te gustaria parecerte? ",
+        "En que se diferencian esos modelos de ti tal como eres ahora? " },
+      { "Admiraba de pequeno/a a", "Modelo 1", "Cualidades del modelo 1",
+        "Modelo 2", "Cualidades del modelo 2", "Modelo 3", "Cualidades del modelo 3",
+        "En que quiere parecerse hoy", "Diferencia con su yo actual" },
+      { 1, 0, 1, 0, 1, 0, 1, 1, 1 } },
+    { "BLOQUE 2: REVISTAS, PROGRAMAS Y CONTENIDOS", "B2 Medios", 4,
+      { "Que programas de TV, canales de YouTube, redes, podcasts o revistas sigues con mas frecuencia? ",
+        "De esos, cual es tu favorito? Que te atrae (tema, formato, personas, estetica)? ",
+        "Que tipo de contenido evitas o te aburre por completo? ",
+        "Si crearas tu propio programa, canal o cuenta, de que trataria? " },
+      { "Sigue con frecuencia", "Favorito y que le atrae", "Evita", "Su propio canal o proyecto" },
+      { 1, 1, 0, 1 } },
+    { "BLOQUE 3: HISTORIA FAVORITA", "B3 Historia", 4,
+      { "Cuentame tu historia, libro, pelicula o serie favorita: ",
+        "En pocas frases, que pasa en esa historia? ",
+        "Que le pasa al personaje principal al inicio, y como termina? ",
+        "Que parte de esa historia se parece a algo de tu propia vida? " },
+      { "Historia", "Trama", "Como inicia y termina el personaje", "Parecido con su vida" },
+      { 1, 1, 1, 1 } },
+    { "BLOQUE 4: DICHO O LEMA FAVORITO", "B4 Lema", 4,
+      { "Escribe tu frase o lema: ",
+        "Donde lo escuchaste o de donde lo sacaste? ",
+        "Que le dirias a alguien sobre lo que significa esa frase para ti? ",
+        "En que momentos esa frase te ha servido o crees que te podria servir? " },
+      { "Lema", "Origen", "Significado", "Cuando le sirve" },
+      { 1, 0, 1, 1 } },
+    { "BLOQUE 5: RECUERDOS MAS TEMPRANOS", "B5 Recuerdos", 9,
+      { "Piensa en 3 recuerdos de cuando eras muy pequeno/a (antes de los 6-7 anos), como escenas cortas.\nRecuerdo 1 - que paso en la escena? ",
+        "Recuerdo 1 - que sentiste en ese momento? ",
+        "Recuerdo 1 - ponle un titulo corto: ",
+        "Recuerdo 2 - que paso en la escena? ",
+        "Recuerdo 2 - que sentiste en ese momento? ",
+        "Recuerdo 2 - ponle un titulo corto: ",
+        "Recuerdo 3 - que paso en la escena? ",
+        "Recuerdo 3 - que sentiste en ese momento? ",
+        "Recuerdo 3 - ponle un titulo corto: " },
+      { "Recuerdo 1", "Sentimiento del recuerdo 1", "Titulo del recuerdo 1",
+        "Recuerdo 2", "Sentimiento del recuerdo 2", "Titulo del recuerdo 2",
+        "Recuerdo 3", "Sentimiento del recuerdo 3", "Titulo del recuerdo 3" },
+      { 1, 1, 1, 1, 1, 1, 1, 1, 1 } },
+    { "BLOQUE 6: MATERIAS Y TIEMPO LIBRE", "B6 Materias", 6,
+      { "Cuales son tus materias favoritas? ",
+        "Por que te gustan esas materias? ",
+        "Cuales son las materias que menos te gustan o se te hacen mas dificiles? ",
+        "Por que no te gustan o se te dificultan? ",
+        "Que haces concretamente en tu tiempo libre? ",
+        "Hay alguna actividad en la que digan que se te da bien o que haces distinto a los demas? " },
+      { "Materias que mas le gustan", "Por que le gustan", "Materias dificiles o que gustan menos",
+        "Por que se le dificultan", "Tiempo libre (detalle)", "Talento reconocido por otros" },
+      { 1, 1, 0, 0, 1, 1 } },
+    { "BLOQUE 7: CIERRE Y PROYECTO DE VIDA", "B7 Cierre", 10,
+      { "Completa: Yo soy alguien que... (frase 1): ",
+        "Completa: Yo soy alguien que... (frase 2): ",
+        "Completa: Yo soy alguien que... (frase 3): ",
+        "Que problema, reto o pregunta de tu historia quieres resolver en tu vida o carrera? ",
+        "Campo de estudio, programa academico u oficio a explorar (opcion 1): ",
+        "Campo de estudio, programa academico u oficio a explorar (opcion 2): ",
+        "Campo de estudio, programa academico u oficio a explorar (opcion 3): ",
+        "Que accion concreta haras en las proximas dos semanas? ",
+        "Firma - nombre del estudiante: ",
+        "Firma - nombre del orientador(a): " },
+      { "Yo soy alguien que (1)", "Yo soy alguien que (2)", "Yo soy alguien que (3)",
+        "Reto a resolver", "Opcion a explorar 1", "Opcion a explorar 2", "Opcion a explorar 3",
+        "Accion en las proximas dos semanas", "Firma del estudiante", "Firma del orientador" },
+      { 1, 1, 1, 1, 0, 0, 0, 0, 0, 0 } }
+};
+
+const Lexema LEXICO[] = {
+    {"constru",0},{"arregl",0},{"repar",0},{"mecanic",0},{"herramient",0},{"deporte",0},
+    {"futbol",0},{"baloncesto",0},{"natacion",0},{"granja",0},{"finca",0},{"animal",0},
+    {"jardin",0},{"planta",0},{"madera",0},{"carpinter",0},{"electric",0},{"taller",0},
+    {"moto",0},{"carro",0},{"naturaleza",0},{"aire libre",0},{"maquina",0},{"cultiv",0},
+    {"agricult",0},{"cocin",0},
+    {"investig",1},{"cienc",1},{"experiment",1},{"matematic",1},{"fisica",1},{"quimica",1},
+    {"biolog",1},{"analiz",1},{"descubr",1},{"laboratorio",1},{"programar",1},{"programac",1},
+    {"programad",1},{"logica",1},{"medicin",1},{"curios",1},{"tecnolog",1},{"computad",1},
+    {"resolver",1},{"astronomia",1},{"universo",1},{"robot",1},{"ajedrez",1},{"codigo",1},
+    {"leer",1},
+    {"dibuj",2},{"pint",2},{"music",2},{"canci",2},{"cantar",2},{"canto",2},{"bail",2},
+    {"danza",2},{"escrib",2},{"poem",2},{"poes",2},{"cuento",2},{"novela",2},{"teatro",2},
+    {"guitarra",2},{"piano",2},{"instrumento",2},{"disen",2},{"arte",2},{"artistic",2},
+    {"crear",2},{"creativ",2},{"animacion",2},{"anime",2},{"fotograf",2},{"editar",2},
+    {"video",2},{"mural",2},{"pelicula",2},{"imagin",2},{"actuar",2},
+    {"ayud",3},{"cuid",3},{"ensen",3},{"explic",3},{"profesor",3},{"maestr",3},{"escuch",3},
+    {"apoy",3},{"comunidad",3},{"voluntar",3},{"salud",3},{"enfermer",3},{"psicolog",3},
+    {"acompan",3},{"nino",3},{"cooper",3},{"servir",3},{"companer",3},{"compartir",3},
+    {"orientar",3},{"donar",3},{"medico",3},{"doctor",3},{"veterinar",3},{"proteger",3},
+    {"lider",4},{"negocio",4},{"vend",4},{"empresa",4},{"emprend",4},{"dinero",4},
+    {"convenc",4},{"compet",4},{"gerente",4},{"politic",4},{"influen",4},{"ganar",4},
+    {"marketing",4},{"jefe",4},{"fundar",4},{"premio",4},{"capitan",4},{"dirigir",4},
+    {"tienda",4},{"publicidad",4},{"debate",4},{"representante",4},
+    {"organiz",5},{"ordenar",5},{"ordenad",5},{"planific",5},{"planear",5},{"numeros",5},
+    {"contab",5},{"archiv",5},{"regla",5},{"administr",5},{"horario",5},{"detalle",5},
+    {"finanza",5},{"precision",5},{"agenda",5},{"normas",5},{"documento",5},{"lista",5},
+    {"tabla",5},{"datos",5},{"calendario",5},{"clasific",5},{"coleccion",5},{"ahorrar",5},
+    {"limpiar",5}
+};
+#define N_LEX ((int)(sizeof LEXICO / sizeof LEXICO[0]))
+
+const ProgramaBase CATALOGO[] = {
+    {"Ingenieria de Sistemas", "IRC", "sistemas", "Integra hardware, software y redes en soluciones"},
+    {"Ingenieria de Software", "ICR", "software", "Disena y construye sistemas informaticos de calidad"},
+    {"Ciencia de Datos e IA", "ICE", "datos", "Convierte datos en decisiones con modelos analiticos"},
+    {"Ingenieria Electronica", "RIC", "electron", "Crea dispositivos y sistemas de control automatico"},
+    {"Ingenieria Civil", "RIC", "civil", "Planifica y construye obras de infraestructura"},
+    {"Ingenieria Agroindustrial", "RIE", "agro", "Transforma productos del campo en alimentos y negocios"},
+    {"Medicina", "ISR", "medicin", "Diagnostica y trata para conservar la salud humana"},
+    {"Enfermeria", "SIC", "enfermer", "Cuida a las personas y apoya su recuperacion"},
+    {"Fisioterapia", "SIR", "fisioterap", "Rehabilita el movimiento y la funcion del cuerpo"},
+    {"Psicologia", "SIA", "psicolog", "Estudia la mente y acompana el bienestar de las personas"},
+    {"Licenciatura en Educacion", "SAE", "educacion", "Forma a las nuevas generaciones como maestro/a"},
+    {"Trabajo Social", "SEC", "trabajo social", "Gestiona el bienestar de comunidades vulnerables"},
+    {"Derecho", "ESC", "derecho", "Interpreta la norma y defiende derechos"},
+    {"Administracion de Empresas", "ECS", "administr", "Dirige recursos y equipos para alcanzar objetivos"},
+    {"Contaduria Publica", "CEI", "contad", "Registra y analiza la informacion financiera de las organizaciones"},
+    {"Economia y Finanzas", "ECI", "economia", "Analiza mercados y gestiona recursos con rigor"},
+    {"Arquitectura", "AIR", "arquitect", "Disena espacios habitables con criterio estetico"},
+    {"Diseno Grafico y Multimedia", "AER", "grafico", "Comunica ideas visuales para marcas y medios"},
+    {"Musica", "ASE", "music", "Crea e interpreta musica y la lleva a las personas"},
+    {"Comunicacion Social", "AES", "comunicac", "Cuenta historias que informan y transforman"},
+    {"Marketing Digital", "EAS", "marketing", "Conecta marcas con personas mediante datos y creatividad"},
+    {"Biologia y Ciencias Ambientales", "IRS", "biolog", "Investiga la vida y protege los ecosistemas"},
+    {"Ciencias del Deporte", "RSE", "deporte", "Entrena y promueve la actividad fisica y la salud"},
+    {"Gastronomia", "RAE", "gastronom", "Crea experiencias culinarias con tecnica y arte"}
+};
+#define N_CATALOGO ((int)(sizeof CATALOGO / sizeof CATALOGO[0]))
+
+void leerLinea(char *dest, int tam)
+{
+    int largo;
+    int c;
+
+    dest[0] = '\0';
+    if (finEntrada || fgets(dest, tam, stdin) == NULL) {
+        finEntrada = 1;
+        dest[0] = '\0';
+        return;
+    }
+    largo = (int)strlen(dest);
+    if (largo > 0 && dest[largo - 1] == '\n') {
+        dest[largo - 1] = '\0';
+        largo--;
+    } else {
+        while ((c = getchar()) != '\n' && c != EOF) {
+        }
+    }
+    if (largo > 0 && dest[largo - 1] == '\r') {
+        dest[largo - 1] = '\0';
+    }
+}
+
+void leerTexto(const char *pregunta, char *dest, int tam)
+{
+    int i;
+    int hayTexto;
+
+    while (!finEntrada) {
+        printf("%s", pregunta);
+        leerLinea(dest, tam);
+        if (finEntrada) {
+            break;
+        }
+        hayTexto = 0;
+        for (i = 0; dest[i] != '\0'; i++) {
+            if (dest[i] != ' ' && dest[i] != '\t') {
+                hayTexto = 1;
+            }
+        }
+        if (hayTexto) {
+            return;
+        }
+        printf("  La respuesta no puede estar vacia. Escribe '-' si prefieres no responder.\n");
+    }
+    strcpy(dest, "-");
+}
+
+int leerEntero(const char *pregunta, int minimo, int maximo)
+{
+    char linea[64];
+    char resto[2];
+    int valor;
+
+    while (!finEntrada) {
+        printf("%s", pregunta);
+        leerLinea(linea, sizeof linea);
+        if (finEntrada) {
+            break;
+        }
+        if (sscanf(linea, "%d %1s", &valor, resto) != 1) {
+            printf("  Entrada no valida. Escribe solo un numero entero.\n");
+        } else if (valor < minimo || valor > maximo) {
+            printf("  El valor debe estar entre %d y %d.\n", minimo, maximo);
+        } else {
+            return valor;
+        }
+    }
+    return minimo;
+}
+
+char leerOpcion(const char *pregunta, const char *validas)
+{
+    char linea[64];
+    char resto[2];
+    char letra;
+
+    while (!finEntrada) {
+        printf("%s", pregunta);
+        leerLinea(linea, sizeof linea);
+        if (finEntrada) {
+            break;
+        }
+        if (sscanf(linea, " %c%1s", &letra, resto) == 1) {
+            if (letra >= 'a' && letra <= 'z') {
+                letra = (char)(letra - 'a' + 'A');
+            }
+            if (strchr(validas, letra) != NULL) {
+                return letra;
+            }
+        }
+        printf("  Opcion no valida. Las opciones son: %s\n", validas);
+    }
+    return validas[strlen(validas) - 1];
+}
+
+int diasDelMes(int mes, int anio)
+{
+    int dias[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+    if (mes == 2 && ((anio % 4 == 0 && anio % 100 != 0) || anio % 400 == 0)) {
+        return 29;
+    }
+    return dias[mes - 1];
+}
+
+void leerFecha(const char *pregunta, Datos *g)
+{
+    char linea[64];
+    char resto[2];
+    int d;
+    int m;
+    int a;
+
+    while (!finEntrada) {
+        printf("%s", pregunta);
+        leerLinea(linea, sizeof linea);
+        if (finEntrada) {
+            break;
+        }
+        if (sscanf(linea, "%d/%d/%d %1s", &d, &m, &a, resto) == 3
+            && a >= 2000 && a <= 2100 && m >= 1 && m <= 12
+            && d >= 1 && d <= diasDelMes(m, a)) {
+            g->dia = d;
+            g->mes = m;
+            g->anio = a;
+            snprintf(g->fecha, sizeof g->fecha, "%02d/%02d/%04d", d, m, a);
+            return;
+        }
+        printf("  Fecha no valida. Usa el formato DD/MM/AAAA con una fecha real.\n");
+    }
+    g->dia = 1;
+    g->mes = 1;
+    g->anio = 2000;
+    strcpy(g->fecha, "01/01/2000");
+}
+
+void sumarDias(int *d, int *m, int *a, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++) {
+        (*d)++;
+        if (*d > diasDelMes(*m, *a)) {
+            *d = 1;
+            (*m)++;
+            if (*m > 12) {
+                *m = 1;
+                (*a)++;
+            }
+        }
+    }
+}
+
+void normalizar(const char *origen, char *destino, int max)
+{
+    int i;
+    int j = 0;
+    unsigned char c;
+    char r;
+
+    for (i = 0; origen[i] != '\0' && j < max - 1; i++) {
+        c = (unsigned char)origen[i];
+        if (c == 0xC3 && origen[i + 1] != '\0') {
+            i++;
+            c = (unsigned char)(origen[i] + 64);
+        }
+        r = ' ';
+        if (c >= 'A' && c <= 'Z') {
+            r = (char)(c - 'A' + 'a');
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            r = (char)c;
+        } else {
+            switch (c) {
+            case 0xC1: case 0xE1: r = 'a'; break;
+            case 0xC9: case 0xE9: r = 'e'; break;
+            case 0xCD: case 0xED: r = 'i'; break;
+            case 0xD3: case 0xF3: r = 'o'; break;
+            case 0xDA: case 0xFA: case 0xDC: case 0xFC: r = 'u'; break;
+            case 0xD1: case 0xF1: r = 'n'; break;
+            default: break;
+            }
+        }
+        destino[j++] = r;
+    }
+    destino[j] = '\0';
+}
+
+void analizarTexto(Entrevista *e, const char *texto, const char *bloque)
+{
+    char norm[MAX_TEXTO];
+    const char *p;
+    const char *q;
+    Narrativa *n = &e->nar;
+    int k;
+    int veces;
+
+    normalizar(texto, norm, sizeof norm);
+    for (k = 0; k < N_LEX; k++) {
+        veces = 0;
+        p = norm;
+        while ((q = strstr(p, LEXICO[k].raiz)) != NULL) {
+            if (q == norm || q[-1] < 'a' || q[-1] > 'z') {
+                veces++;
+                if (veces <= 3) {
+                    n->hits[LEXICO[k].dim]++;
+                    n->total++;
+                }
+                if (veces == 1 && n->nev < MAX_EVID) {
+                    snprintf(n->ev[n->nev].raiz, sizeof n->ev[0].raiz, "%s", LEXICO[k].raiz);
+                    snprintf(n->ev[n->nev].bloque, sizeof n->ev[0].bloque, "%s", bloque);
+                    n->ev[n->nev].dim = LEXICO[k].dim;
+                    n->nev++;
+                }
+            }
+            p = q + 1;
+        }
+    }
+}
+
+void calcularResultados(const Entrevista *e, Resultado *r)
+{
+    int d;
+    int j;
+    int i;
+    int x;
+    int maxHits = 0;
+    int suma;
+    double t;
+    double n;
+
+    for (d = 0; d < N_DIM; d++) {
+        r->test[d] = 0;
+        for (j = 0; j < N_ITEMS_TIPO; j++) {
+            r->test[d] += e->riasec[d][j];
+        }
+        if (e->nar.hits[d] > maxHits) {
+            maxHits = e->nar.hits[d];
+        }
+    }
+    r->usaRelato = (e->nar.total >= MIN_SENALES);
+    if (e->nar.total < MIN_SENALES) {
+        r->nivel = 0;
+    } else if (e->nar.total < SENALES_ALTAS) {
+        r->nivel = 1;
+    } else {
+        r->nivel = 2;
+    }
+    for (d = 0; d < N_DIM; d++) {
+        t = r->test[d] / 15.0 * 100.0;
+        n = (maxHits > 0) ? e->nar.hits[d] * 100.0 / maxHits : 0.0;
+        r->comb[d] = r->usaRelato ? 0.6 * t + 0.4 * n : t;
+        r->orden[d] = d;
+    }
+    for (i = 1; i < N_DIM; i++) {
+        x = r->orden[i];
+        j = i - 1;
+        while (j >= 0 && r->comb[r->orden[j]] < r->comb[x]) {
+            r->orden[j + 1] = r->orden[j];
+            j--;
+        }
+        r->orden[j + 1] = x;
+    }
+    for (i = 0; i < 3; i++) {
+        r->codigo[i] = LETRAS[r->orden[i]];
+    }
+    r->codigo[3] = '\0';
+    r->empateTercero = (r->comb[r->orden[2]] == r->comb[r->orden[3]]);
+    for (d = 0; d < 4; d++) {
+        r->adaptMedia[d] = (e->adapt[d] + e->adapt[d + 4]) / 2.0;
+    }
+    suma = 0;
+    for (i = 0; i < N_CLARIDAD; i++) {
+        suma += e->claridad[i];
+    }
+    r->claridad = (double)suma / N_CLARIDAD;
+}
+
+void agregarPrograma(const char *nombre, const char *codigo, const char *clave,
+                     const char *mision, int region)
+{
+    Programa *p;
+
+    if (nProg >= MAX_PROG) {
+        return;
+    }
+    p = &PROG[nProg];
+    nProg++;
+    snprintf(p->nombre, sizeof p->nombre, "%s", nombre);
+    snprintf(p->codigo, sizeof p->codigo, "%s", codigo);
+    snprintf(p->clave, sizeof p->clave, "%s", clave);
+    snprintf(p->mision, sizeof p->mision, "%s", mision);
+    p->enRegion = region;
+    p->afin = 0;
+    p->coincide = 0;
+}
+
+void cargarCatalogoBase(void)
+{
+    int i;
+
+    for (i = 0; i < N_CATALOGO; i++) {
+        agregarPrograma(CATALOGO[i].nombre, CATALOGO[i].codigo, CATALOGO[i].clave,
+                        CATALOGO[i].mision, -1);
+    }
+}
+
+int cargarProgramasCsv(const char *ruta)
+{
+    FILE *f = fopen(ruta, "r");
+    char linea[200];
+    char nombre[64];
+    char cod[4];
+    char clave[24];
+    int reg;
+    int idx;
+    int i;
+    int k;
+    int leidas = 0;
+
+    if (f == NULL) {
+        return 0;
+    }
+    while (fgets(linea, sizeof linea, f) != NULL) {
+        if (linea[0] == '#' || linea[0] == '\n') {
+            continue;
+        }
+        if (sscanf(linea, "%63[^;];%3[^;];%d", nombre, cod, &reg) != 3) {
+            continue;
+        }
+        if (reg != 0 && reg != 1) {
+            reg = -1;
+        }
+        idx = -1;
+        for (i = 0; i < nProg; i++) {
+            if (strcmp(PROG[i].nombre, nombre) == 0) {
+                idx = i;
+            }
+        }
+        if (idx >= 0) {
+            PROG[idx].enRegion = reg;
+        } else {
+            snprintf(clave, sizeof clave, "%.23s", nombre);
+            for (k = 0; clave[k] != '\0'; k++) {
+                if (clave[k] == ' ') {
+                    clave[k] = '\0';
+                    break;
+                }
+                if (clave[k] >= 'A' && clave[k] <= 'Z') {
+                    clave[k] = (char)(clave[k] + 32);
+                }
+            }
+            agregarPrograma(nombre, cod, clave, "(programa agregado desde programas.csv)", reg);
+        }
+        leidas++;
+    }
+    fclose(f);
+    return leidas;
+}
+
+int indiceDim(char c)
+{
+    int d;
+
+    for (d = 0; d < N_DIM; d++) {
+        if (LETRAS[d] == c) {
+            return d;
+        }
+    }
+    return 0;
+}
+
+void recomendarProgramas(const Entrevista *e, const Resultado *r, int *top)
+{
+    char decl[3][MAX_TEXTO];
+    double s;
+    int i;
+    int j;
+    int k;
+    int x;
+
+    for (k = 0; k < 3; k++) {
+        normalizar(e->resp[B_CIERRE][4 + k], decl[k], MAX_TEXTO);
+    }
+    for (i = 0; i < nProg; i++) {
+        s = 0;
+        for (k = 0; k < 3; k++) {
+            s += r->comb[indiceDim(PROG[i].codigo[k])] * (3 - k);
+        }
+        PROG[i].afin = s / 6.0;
+        PROG[i].coincide = 0;
+        for (k = 0; k < 3; k++) {
+            if (strstr(decl[k], PROG[i].clave) != NULL) {
+                PROG[i].coincide = 1;
+            }
+        }
+        if (PROG[i].coincide) {
+            PROG[i].afin += 10.0;
+            if (PROG[i].afin > 100.0) {
+                PROG[i].afin = 100.0;
+            }
+        }
+        top[i] = i;
+    }
+    for (i = 1; i < nProg; i++) {
+        x = top[i];
+        j = i - 1;
+        while (j >= 0 && PROG[top[j]].afin < PROG[x].afin) {
+            top[j + 1] = top[j];
+            j--;
+        }
+        top[j + 1] = x;
+    }
+}
+
+void barra(FILE *f, double v)
+{
+    int n = (int)(v / 5.0 + 0.5);
+    int i;
+
+    fprintf(f, "[");
+    for (i = 0; i < 20; i++) {
+        fprintf(f, "%s", i < n ? "#" : ".");
+    }
+    fprintf(f, "]");
+}
+
+void escribirTemasBajos(FILE *f, const char *titulo, const char *const *items,
+                        const int *resp, int n)
+{
+    int i;
+    int hay = 0;
+
+    for (i = 0; i < n; i++) {
+        if (resp[i] <= UMBRAL_BAJO) {
+            if (!hay) {
+                fprintf(f, " %s\n", titulo);
+                hay = 1;
+            }
+            fprintf(f, "    * %s (respondio %d)\n", items[i], resp[i]);
+        }
+    }
+}
+
+void imprimirInforme(FILE *f, const Entrevista *e, const Resultado *r, const char *id)
+{
+    int top[MAX_PROG];
+    int k;
+    int d;
+    int j;
+    int ver = 0;
+    int si = 0;
+    int hay;
+    int derivar = 0;
+    int hayBajos = 0;
+    int declaradas = 0;
+    int enTop = 0;
+    const Programa *p;
+
+    recomendarProgramas(e, r, top);
+    fprintf(f, "\n==================== INFORME PARA EL ORIENTADOR ====================\n");
+    fprintf(f, "Sesion: %s | Fecha: %s\n", id, e->general.fecha);
+    fprintf(f, "Estudiante: %s | Edad: %d | Grado o semestre: %d\n",
+            e->general.nombre, e->general.edad, e->general.grado);
+    fprintf(f, "Institucion: %s | Orientador(a): %s | Modalidad: %s\n",
+            e->general.institucion, e->general.orientador,
+            e->general.modalidad == 'I' ? "Individual" : "Grupal");
+    fprintf(f, "Motivo de consulta: %s\n", e->general.motivo);
+
+    fprintf(f, "\n--- 1. PERFIL DE INTERESES (RIASEC, 0-100) --- Codigo Holland: %s", r->codigo);
+    if (r->empateTercero) {
+        fprintf(f, " (la tercera letra empata con otro tipo; conversarlo)");
+    }
+    fprintf(f, "\n");
+    for (k = 0; k < N_DIM; k++) {
+        d = r->orden[k];
+        fprintf(f, " %c %-13s ", LETRAS[d], NOMBRES_DIM[d]);
+        barra(f, r->comb[d]);
+        fprintf(f, " %5.1f (test %2d/15, relato %d senales)\n",
+                r->comb[d], r->test[d], e->nar.hits[d]);
+    }
+    fprintf(f, " Senales en el relato: %d | Confianza del analisis: %s\n",
+            e->nar.total, ETIQ_NIVEL[r->nivel]);
+    if (!r->usaRelato) {
+        fprintf(f, " Aviso: con tan pocas senales el perfil se calcula solo con el test.\n");
+    }
+
+    fprintf(f, "\n--- 2. EVIDENCIA EN EL RELATO (palabra [bloque]) ---\n");
+    if (e->nar.nev == 0) {
+        fprintf(f, " No se detectaron palabras del lexico; el perfil se basa solo en el test.\n");
+    }
+    for (d = 0; d < N_DIM; d++) {
+        hay = 0;
+        for (k = 0; k < e->nar.nev; k++) {
+            if (e->nar.ev[k].dim == d) {
+                if (!hay) {
+                    fprintf(f, " %c: ", LETRAS[d]);
+                    hay = 1;
+                } else {
+                    fprintf(f, ", ");
+                }
+                fprintf(f, "%s [%s]", e->nar.ev[k].raiz, e->nar.ev[k].bloque);
+            }
+        }
+        if (hay) {
+            fprintf(f, "\n");
+        }
+    }
+
+    fprintf(f, "\n--- 3. ADAPTABILIDAD Y CLARIDAD (promedios 1.0 - 5.0) ---\n");
+    for (d = 0; d < 4; d++) {
+        fprintf(f, " %-26s %.1f\n", NOMBRES_ADAPT[d], r->adaptMedia[d]);
+    }
+    fprintf(f, " %-26s %.2f\n", "Claridad al decidir", r->claridad);
+
+    fprintf(f, "\n--- 4. BARRERAS PERCIBIDAS (1-5; 4 o mas = alerta) ---\n");
+    for (k = 0; k < N_BARR; k++) {
+        fprintf(f, " %-58s %d %s\n", ITEMS_BARR[k], e->barr[k], e->barr[k] >= 4 ? "<< ALERTA" : "");
+    }
+
+    fprintf(f, "\n--- 5. PROGRAMAS SUGERIDOS Y POR QUE ---\n");
+    for (k = 0; k < 5 && k < nProg; k++) {
+        p = &PROG[top[k]];
+        fprintf(f, " %d. %s (codigo %s) - afinidad %.0f/100\n", k + 1, p->nombre, p->codigo, p->afin);
+        fprintf(f, "    %s\n    Porque: ", p->mision);
+        for (j = 0; j < 3; j++) {
+            d = indiceDim(p->codigo[j]);
+            fprintf(f, "%c(%s)=%.0f%s", p->codigo[j], NOMBRES_DIM[d], r->comb[d], j < 2 ? ", " : "");
+        }
+        fprintf(f, "; las letras pesan 3, 2 y 1 segun su posicion en el codigo.\n");
+        if (p->coincide) {
+            fprintf(f, "    Coincide con una opcion que el propio estudiante menciono.\n");
+        }
+        fprintf(f, "    Disponible en la region: %s\n",
+                p->enRegion == 1 ? "SI" : p->enRegion == 0 ? "NO" : "sin verificar (complete programas.csv)");
+        if (p->coincide) {
+            enTop = 1;
+        }
+        if (p->enRegion >= 0) {
+            ver++;
+            if (p->enRegion == 1) {
+                si++;
+            }
+        }
+    }
+    if (ver > 0) {
+        fprintf(f, " Indice de afinidad regional (top 5 verificados): %.0f %% se ofrece en la region.\n",
+                100.0 * si / ver);
+    } else {
+        fprintf(f, " Indice de afinidad regional: no calculable (oferta sin verificar).\n");
+    }
+    for (k = 0; k < 3; k++) {
+        if (strcmp(e->resp[B_CIERRE][4 + k], "-") != 0 && e->resp[B_CIERRE][4 + k][0] != '\0') {
+            declaradas = 1;
+        }
+    }
+    if (declaradas && !enTop) {
+        fprintf(f, " Aviso: las opciones declaradas no estan entre las 5 de mayor afinidad.\n");
+    }
+
+    fprintf(f, "\n--- 6. ALERTAS Y PREGUNTAS SUGERIDAS (decide el orientador) ---\n");
+    if (r->adaptMedia[3] < 3.0) {
+        derivar = 1;
+        fprintf(f, " * Confianza baja: pedir un ejemplo de algo dificil que haya logrado.\n");
+    }
+    if (r->adaptMedia[1] < 3.0) {
+        fprintf(f, " * Control bajo: preguntar quien siente que decide y que haria si decidiera solo/a.\n");
+    }
+    if (r->adaptMedia[2] < 3.0) {
+        fprintf(f, " * Curiosidad baja: proponer visitar o entrevistar a una persona de un oficio.\n");
+    }
+    if (r->adaptMedia[0] < 3.0) {
+        fprintf(f, " * Poca planificacion: ayudar a ordenar pasos concretos para decidir.\n");
+    }
+    if (r->claridad < 3.0) {
+        fprintf(f, " * Claridad baja: aclarar criterios de eleccion y la informacion que falta.\n");
+    }
+    if (e->barr[0] >= 4) {
+        fprintf(f, " * Barrera economica: explorar becas, credito educativo, formacion tecnica o tecnologica.\n");
+    }
+    if (e->barr[1] >= 4) {
+        derivar = 1;
+        fprintf(f, " * Presion familiar: considerar una sesion con acudientes.\n");
+    }
+    if (e->barr[2] >= 4) {
+        fprintf(f, " * Prestigio: contrastar prestigio con intereses y satisfaccion esperada.\n");
+    }
+    if (e->barr[3] >= 4) {
+        fprintf(f, " * Poca informacion: entregar fichas de programas y oferta de la region.\n");
+    }
+    if (e->barr[4] >= 4) {
+        fprintf(f, " * Acceso: revisar modalidad virtual, traslado o formacion cercana.\n");
+    }
+    if (e->barr[5] >= 4) {
+        derivar = 1;
+        fprintf(f, " * Ansiedad ante la decision: priorizar acompanamiento humano; valorar apoyo psicologico.\n");
+    }
+    if (e->general.edad < EDAD_JOVEN) {
+        derivar = 1;
+        fprintf(f, " * Menor de %d anos: involucrar al acudiente y usar lenguaje simple.\n", EDAD_JOVEN);
+    }
+    for (k = 0; k < N_ADAPT; k++) {
+        if (e->adapt[k] <= UMBRAL_BAJO) {
+            hayBajos = 1;
+        }
+    }
+    for (k = 0; k < N_CLARIDAD; k++) {
+        if (e->claridad[k] <= UMBRAL_BAJO) {
+            hayBajos = 1;
+        }
+    }
+    if (hayBajos) {
+        fprintf(f, " * Items con respuesta baja (buenos temas para la siguiente sesion):\n");
+        escribirTemasBajos(f, "Adaptabilidad:", ITEMS_ADAPT, e->adapt, N_ADAPT);
+        escribirTemasBajos(f, "Claridad:", ITEMS_CLARIDAD, e->claridad, N_CLARIDAD);
+    }
+    if (derivar) {
+        fprintf(f, " => RECOMENDACION: sesion de cierre HUMANA obligatoria antes de tomar decisiones.\n");
+    } else {
+        fprintf(f, " => Sin alertas mayores. Aun asi, el cierre y la interpretacion final son del orientador.\n");
+    }
+
+    fprintf(f, "\n--- 7. PLAN DE ACCION ---\n");
+    fprintf(f, " Compromiso a 2 semanas: %s\n", e->resp[B_CIERRE][7]);
+    fprintf(f, " Plan de exploracion a 4 semanas (dimension %c dominante):\n", r->codigo[0]);
+    for (k = 0; k < 4; k++) {
+        fprintf(f, "  %s\n", PLAN[r->orden[0]][k]);
+    }
+    fprintf(f, "\nLimites: los puntajes son orientativos (escalas propias, no validadas\n");
+    fprintf(f, "psicometricamente). No es un diagnostico y la decision es del estudiante.\n");
+    fprintf(f, "====================================================================\n");
+}
+
+void escribirNarrativa(FILE *f, const Entrevista *e)
+{
+    int b;
+    int i;
+
+    fprintf(f, "\nNARRATIVA DEL ESTUDIANTE (respuestas textuales)\n");
+    for (b = 0; b < N_BLOQUES; b++) {
+        fprintf(f, "\n[%s]\n", BLOQUES[b].titulo);
+        for (i = 0; i < BLOQUES[b].n; i++) {
+            fprintf(f, "  - %s: %s\n", BLOQUES[b].etiquetas[i],
+                    e->resp[b][i][0] != '\0' ? e->resp[b][i] : "(no aplica)");
+        }
+        if (b == B_ESCUELA) {
+            fprintf(f, "  - Actividad preferida en el tiempo libre: %s\n",
+                    TIEMPO_LIBRE[e->tiempoLibre - 1]);
+        }
+    }
+    fprintf(f, "\nDECLARACION DE CO-CONSTRUCCION\n");
+    fprintf(f, "Este proyecto de vida fue construido junto con el/la estudiante y refleja\n");
+    fprintf(f, "su propia voz, sin imponer una decision. El analisis automatico es una\n");
+    fprintf(f, "ayuda explicativa y NO reemplaza el criterio del orientador.\n");
+    fprintf(f, "Registro grupal: %s.\n",
+            !e->guardaRegistro ? "no autorizado, no se registro"
+            : e->anonimo ? "autorizado, identidad como ANONIMO" : "autorizado, con nombre");
+}
+
+void limpiarPuntoYComa(const char *origen, char *destino, int tam)
+{
+    int i;
+
+    for (i = 0; origen[i] != '\0' && i < tam - 1; i++) {
+        destino[i] = (origen[i] == ';') ? ',' : origen[i];
+    }
+    destino[i] = '\0';
+}
+
+void construirId(const Entrevista *e, char *id, char *archivo)
+{
+    FILE *f;
+    int n;
+
+    for (n = 1; ; n++) {
+        snprintf(id, 32, "OV-%04d%02d%02d-%02d", e->general.anio, e->general.mes, e->general.dia, n);
+        snprintf(archivo, 64, "informe_%s.txt", id);
+        f = fopen(archivo, "r");
+        if (f == NULL) {
+            return;
+        }
+        fclose(f);
+    }
+}
+
+void registrarGrupal(const Entrevista *e, const Resultado *r, const char *id,
+                     const Programa *top)
+{
+    const char *ruta = "registro_grupal.csv";
+    FILE *f = fopen(ruta, "r");
+    char nombre[MAX_CORTO];
+    int existe = (f != NULL);
+    int i;
+
+    if (f != NULL) {
+        fclose(f);
+    }
+    f = fopen(ruta, "a");
+    if (f == NULL) {
+        printf("  No se pudo escribir %s\n", ruta);
+        return;
+    }
+    if (!existe) {
+        fprintf(f, "id;fecha;nombre;grado;edad;modalidad;R;I;A;S;E;C;senales;confianza_analisis;");
+        fprintf(f, "preocupacion;control;curiosidad;confianza;claridad;");
+        fprintf(f, "b_dinero;b_familia;b_prestigio;b_info;b_acceso;b_miedo;codigo;programa_top;afinidad_top\n");
+    }
+    limpiarPuntoYComa(e->anonimo ? "ANONIMO" : e->general.nombre, nombre, sizeof nombre);
+    fprintf(f, "%s;%s;%s;%d;%d;%c;", id, e->general.fecha, nombre, e->general.grado,
+            e->general.edad, e->general.modalidad);
+    for (i = 0; i < N_DIM; i++) {
+        fprintf(f, "%d;", r->test[i]);
+    }
+    fprintf(f, "%d;%d;", e->nar.total, r->nivel);
+    for (i = 0; i < 4; i++) {
+        fprintf(f, "%.1f;", r->adaptMedia[i]);
+    }
+    fprintf(f, "%.2f;", r->claridad);
+    for (i = 0; i < N_BARR; i++) {
+        fprintf(f, "%d;", e->barr[i]);
+    }
+    fprintf(f, "%s;%s;%.0f\n", r->codigo, top->nombre, top->afin);
+    fclose(f);
+    printf("  Registro agregado a %s\n", ruta);
+}
+
+void programarSeguimiento(const Entrevista *e, const char *id)
+{
+    FILE *f = fopen("seguimientos.csv", "a");
+    const int dias[3] = { 15, 90, 180 };
+    char nombre[80];
+    int k;
+    int d;
+    int m;
+    int a;
+
+    if (f == NULL) {
+        printf("  No se pudo abrir seguimientos.csv\n");
+        return;
+    }
+    limpiarPuntoYComa(e->general.nombre, nombre, sizeof nombre);
+    printf("  Seguimientos programados:\n");
+    for (k = 0; k < 3; k++) {
+        d = e->general.dia;
+        m = e->general.mes;
+        a = e->general.anio;
+        sumarDias(&d, &m, &a, dias[k]);
+        fprintf(f, "%s;%s;%d;%02d/%02d/%04d;P;0;-\n", id, nombre, dias[k], d, m, a);
+        printf("    A %3d dias -> %02d/%02d/%04d\n", dias[k], d, m, a);
+    }
+    fclose(f);
+}
+
+int cargarSeguimientos(void)
+{
+    FILE *f = fopen("seguimientos.csv", "r");
+    char linea[400];
+    Seguimiento *s;
+    int n = 0;
+
+    if (f == NULL) {
+        return 0;
+    }
+    while (n < MAX_SEG && fgets(linea, sizeof linea, f) != NULL) {
+        s = &SEG[n];
+        s->nota[0] = '\0';
+        if (sscanf(linea, "%23[^;];%79[^;];%d;%15[^;];%c;%d;%119[^\n]",
+                   s->id, s->nombre, &s->dias, s->vence, &s->estado, &s->claridad, s->nota) >= 6) {
+            n++;
+        }
+    }
+    fclose(f);
+    return n;
+}
+
+void guardarSeguimientos(int n)
+{
+    FILE *f = fopen("seguimientos.csv", "w");
+    int i;
+
+    if (f == NULL) {
+        printf("  No se pudo guardar seguimientos.csv\n");
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        fprintf(f, "%s;%s;%d;%s;%c;%d;%s\n", SEG[i].id, SEG[i].nombre, SEG[i].dias,
+                SEG[i].vence, SEG[i].estado, SEG[i].claridad,
+                SEG[i].nota[0] != '\0' ? SEG[i].nota : "-");
+    }
+    fclose(f);
+}
+
+void menuSeguimiento(void)
+{
+    int n = cargarSeguimientos();
+    int pend[MAX_SEG];
+    int np = 0;
+    int i;
+    int op;
+    char cumplio;
+    char resumen[160];
+    Seguimiento *s;
+
+    printf("\n--- SEGUIMIENTOS PENDIENTES ---\n");
+    for (i = 0; i < n; i++) {
+        if (SEG[i].estado == 'P') {
+            pend[np] = i;
+            np++;
+            printf(" %d) %s | %s | a %d dias | vence %s\n", np, SEG[i].id, SEG[i].nombre,
+                   SEG[i].dias, SEG[i].vence);
+        }
+    }
+    if (np == 0) {
+        printf("No hay seguimientos pendientes.\n");
+        return;
+    }
+    printf("Compara la fecha de vencimiento con la fecha de hoy.\n");
+    op = leerEntero("Numero a registrar (0 = volver): ", 0, np);
+    if (op == 0 || finEntrada) {
+        return;
+    }
+    s = &SEG[pend[op - 1]];
+    cumplio = leerOpcion("Cumplio el paso de accion acordado? (S/N): ", "SN");
+    s->claridad = leerEntero("Claridad vocacional actual (1-5): ", 1, 5);
+    leerTexto("Nota breve: ", s->nota, 100);
+    if (finEntrada) {
+        return;
+    }
+    for (i = 0; s->nota[i] != '\0'; i++) {
+        if (s->nota[i] == ';') {
+            s->nota[i] = ',';
+        }
+    }
+    snprintf(resumen, sizeof resumen, "[paso %s] %s", cumplio == 'S' ? "cumplido" : "no cumplido", s->nota);
+    snprintf(s->nota, sizeof s->nota, "%.119s", resumen);
+    s->estado = 'R';
+    guardarSeguimientos(n);
+    printf("Seguimiento registrado.\n");
+}
+
+void mostrarAvisoPrivacidad(void)
+{
+    printf("\n--- AVISO SOBRE TUS DATOS ---\n");
+    printf("Esto no es un examen ni tiene respuestas correctas o incorrectas: es una\n");
+    printf("conversacion para explorar tus gustos e historias. Se te pediran datos\n");
+    printf("personales que se guardan solo en este equipo y solo si tu lo decides.\n");
+    printf("Puedes escribir '-' en cualquier pregunta que prefieras no responder.\n");
+    printf("Los resultados NO son un diagnostico ni una prueba validada.\n\n");
+}
+
+void mostrarGuiaOrientador(int edad)
+{
+    printf("\n=================================================================\n");
+    printf("  GUIA PARA EL ORIENTADOR (la decision siempre la toma el estudiante)\n");
+    printf("=================================================================\n");
+    printf("1. Conduzca la conversacion de forma semiestructurada y cercana.\n");
+    printf("2. No juzgue ni corrija las respuestas durante la captura.\n");
+    printf("3. Ayude a darle sentido a lo que cuenta; no interprete por el.\n");
+    printf("4. Al final, lea el informe junto con el estudiante. Los puntajes son\n");
+    printf("   autorreportes, no un veredicto.\n");
+    if (edad < EDAD_JOVEN) {
+        printf("-> NOTA (menor de %d anos): use lenguaje simple y referentes de\n", EDAD_JOVEN);
+        printf("   videojuegos, series, youtubers o streamers como modelos.\n");
+    }
+    printf("=================================================================\n\n");
+}
+
+void mostrarGuia(void)
+{
+    printf("\n--- GUIA DE INTERPRETACION (notas tecnicas para el orientador) ---\n");
+    printf("Modelos a seguir      -> revela el yo ideal que se intenta construir.\n");
+    printf("Revistas/contenidos   -> revela el ambiente vocacional preferido (RIASEC).\n");
+    printf("Historia favorita     -> revela el guion de vida y su posible resolucion.\n");
+    printf("Lema/dicho            -> revela el consejo que el estudiante se da a si mismo.\n");
+    printf("Recuerdos tempranos   -> revela la preocupacion central de su narrativa.\n");
+    printf("Materias/tiempo libre -> revela habilidades y contextos preferidos.\n");
+    printf("Perfil RIASEC         -> 60%% test + 40%% relato; cruzar con el ambiente del relato.\n");
+    printf("Confianza BAJA        -> pocas senales: el perfil usa solo el test.\n");
+    printf("Adaptabilidad         -> confianza o control bajos: trabajo humano de autoeficacia.\n");
+    printf("Barreras >= 4         -> abordar antes de recomendar (dinero, familia, acceso, miedo).\n");
+    printf("Programas sugeridos   -> hipotesis para conversar; la decision es del estudiante.\n");
+}
+
+void preguntar(Entrevista *e, int b, int i, const char *texto)
+{
+    leerTexto(texto, e->resp[b][i], MAX_TEXTO);
+    if (BLOQUES[b].analiza[i]) {
+        analizarTexto(e, e->resp[b][i], BLOQUES[b].tag);
+    }
+}
+
+void bloqueSimple(Entrevista *e, int b)
+{
+    int i;
+
+    printf("\n--- %s ---\n", BLOQUES[b].titulo);
+    for (i = 0; i < BLOQUES[b].n; i++) {
+        preguntar(e, b, i, BLOQUES[b].preguntas[i]);
+    }
+}
+
+void capturarDatos(Datos *g)
+{
+    printf("\n--- DATOS GENERALES ---\n");
+    leerTexto("Nombre del estudiante: ", g->nombre, sizeof g->nombre);
+    g->edad = leerEntero("Edad (anos): ", EDAD_MIN, EDAD_MAX);
+    g->grado = leerEntero("Grado o semestre (1-12): ", 1, 12);
+    leerTexto("Institucion educativa: ", g->institucion, sizeof g->institucion);
+    leerFecha("Fecha de aplicacion (DD/MM/AAAA): ", g);
+    leerTexto("Nombre del orientador(a) que aplica: ", g->orientador, sizeof g->orientador);
+    g->modalidad = leerOpcion("Modalidad (I = individual, G = grupal): ", "IG");
+    leerTexto("Motivo de consulta (que esperas resolver o aclarar?): ", g->motivo, sizeof g->motivo);
+}
+
+void bloqueModelos(Entrevista *e)
+{
+    int m;
+
+    printf("\n--- %s ---\n", BLOQUES[B_MODELOS].titulo);
+    preguntar(e, B_MODELOS, 0, BLOQUES[B_MODELOS].preguntas[0]);
+    e->cantModelos = leerEntero("Cuantos modelos principales identificas? (2 o 3): ", 2, 3);
+    for (m = 0; m < e->cantModelos; m++) {
+        preguntar(e, B_MODELOS, 1 + 2 * m, BLOQUES[B_MODELOS].preguntas[1 + 2 * m]);
+        preguntar(e, B_MODELOS, 2 + 2 * m, BLOQUES[B_MODELOS].preguntas[2 + 2 * m]);
+    }
+    preguntar(e, B_MODELOS, 7, BLOQUES[B_MODELOS].preguntas[7]);
+    preguntar(e, B_MODELOS, 8, BLOQUES[B_MODELOS].preguntas[8]);
+}
+
+void bloqueMedios(Entrevista *e)
+{
+    int i;
+
+    printf("\n--- %s ---\n", BLOQUES[B_MEDIOS].titulo);
+    for (i = 0; i < BLOQUES[B_MEDIOS].n; i++) {
+        preguntar(e, B_MEDIOS, i,
+                  e->general.edad < EDAD_JOVEN ? PREG_MEDIOS_JOVEN[i] : BLOQUES[B_MEDIOS].preguntas[i]);
+    }
+}
+
+void bloqueLema(Entrevista *e)
+{
+    int i;
+
+    printf("\n--- %s ---\n", BLOQUES[B_LEMA].titulo);
+    if (leerOpcion("Tienes alguna frase, dicho, refran o lema que repites seguido? (S/N): ", "SN") == 'S') {
+        for (i = 0; i < BLOQUES[B_LEMA].n; i++) {
+            preguntar(e, B_LEMA, i, BLOQUES[B_LEMA].preguntas[i]);
+        }
+    } else {
+        printf("No se registro ningun lema.\n");
+    }
+}
+
+void bloqueEscuela(Entrevista *e)
+{
+    int i;
+
+    printf("\n--- %s ---\n", BLOQUES[B_ESCUELA].titulo);
+    for (i = 0; i < 4; i++) {
+        preguntar(e, B_ESCUELA, i, BLOQUES[B_ESCUELA].preguntas[i]);
+    }
+    printf("En tu tiempo libre, que tipo de actividad prefieres?\n");
+    for (i = 0; i < N_TIEMPO; i++) {
+        printf("  %d = %s\n", i + 1, TIEMPO_LIBRE[i]);
+    }
+    e->tiempoLibre = leerEntero("Elige una opcion (1-7): ", 1, N_TIEMPO);
+    printf("Actividad de tiempo libre: %s\n", TIEMPO_LIBRE[e->tiempoLibre - 1]);
+    preguntar(e, B_ESCUELA, 4, BLOQUES[B_ESCUELA].preguntas[4]);
+    preguntar(e, B_ESCUELA, 5, BLOQUES[B_ESCUELA].preguntas[5]);
+}
+
+void aplicarItems(const char *const *items, int n, int *resp)
+{
+    int i;
+
+    for (i = 0; i < n; i++) {
+        printf("  %d) %s\n", i + 1, items[i]);
+        resp[i] = leerEntero("     Tu respuesta (1-5): ", 1, 5);
+    }
+}
+
+void capturarCuestionarios(Entrevista *e)
+{
+    int ronda;
+    int tipo;
+    int numero = 1;
+
+    printf("\n--- CUESTIONARIO A: INTERESES (RIASEC) ---\n");
+    printf("Indica cuanto te gustaria hacer cada actividad:\n");
+    printf("1 = nada, 2 = poco, 3 = regular, 4 = bastante, 5 = mucho.\n\n");
+    for (ronda = 0; ronda < N_ITEMS_TIPO; ronda++) {
+        for (tipo = 0; tipo < N_DIM; tipo++) {
+            printf("  %d) %s\n", numero, ITEMS_RIASEC[tipo][ronda]);
+            numero++;
+            e->riasec[tipo][ronda] = leerEntero("     Tu respuesta (1-5): ", 1, 5);
+        }
+    }
+    printf("\n--- CUESTIONARIO B: ADAPTABILIDAD VOCACIONAL ---\n");
+    printf("Que tan cierta es cada frase para ti? 1 = nada cierta ... 5 = muy cierta.\n\n");
+    aplicarItems(ITEMS_ADAPT, N_ADAPT, e->adapt);
+    printf("\n--- CUESTIONARIO C: CLARIDAD AL DECIDIR ---\n");
+    printf("Que tan de acuerdo estas? 1 = nada de acuerdo ... 5 = totalmente de acuerdo.\n\n");
+    aplicarItems(ITEMS_CLARIDAD, N_CLARIDAD, e->claridad);
+    printf("\n--- CUESTIONARIO D: BARRERAS PARA DECIDIR ---\n");
+    printf("Que tanto te afecta cada situacion? 1 = nada ... 5 = muchisimo.\n\n");
+    aplicarItems(ITEMS_BARR, N_BARR, e->barr);
+}
+
+void mostrarEspejo(const Entrevista *e)
+{
+    Resultado r;
+    int top[MAX_PROG];
+    int k;
+
+    calcularResultados(e, &r);
+    recomendarProgramas(e, &r, top);
+    printf("\n--- HIPOTESIS PARA CONVERSAR ---\n");
+    printf("Tu perfil de intereses se parece al codigo %s. Algunas ideas para explorar:\n", r.codigo);
+    for (k = 0; k < 3 && k < nProg; k++) {
+        printf("  - %s\n", PROG[top[k]].nombre);
+    }
+    printf("Son puntos de partida; tu eliges que explorar.\n");
+}
+
+void nuevaEntrevista(int modoOrientador)
+{
+    Entrevista e = {0};
+    Resultado r;
+    Programa mejor;
+    char id[32];
+    char archivo[64];
+    char op;
+    int top[MAX_PROG];
+    FILE *f;
+
+    mostrarAvisoPrivacidad();
+    op = leerOpcion("Autorizas usar tus respuestas para elaborar el informe? (S/N): ", "SN");
+    if (finEntrada) {
+        return;
+    }
+    if (op == 'N') {
+        printf("\nSin autorizacion no se registran datos. Entrevista cancelada.\n");
+        return;
+    }
+    e.guardaRegistro = (leerOpcion("Autorizas guardar un registro en el archivo grupal de cohortes? (S/N): ", "SN") == 'S');
+    if (e.guardaRegistro) {
+        e.anonimo = (leerOpcion("En ese registro, deseas que tu nombre aparezca oculto (ANONIMO)? (S/N): ", "SN") == 'S');
+    }
+    capturarDatos(&e.general);
+    if (finEntrada) {
+        return;
+    }
+    if (e.general.edad < EDAD_MAYORIA) {
+        op = leerOpcion("El estudiante es menor de edad. Cuenta con autorizacion de su acudiente o de la institucion? (S/N): ", "SN");
+        if (finEntrada) {
+            return;
+        }
+        if (op == 'N') {
+            printf("\nEntrevista cancelada. No se guardo ningun dato.\n");
+            return;
+        }
+    }
+    if (modoOrientador) {
+        mostrarGuiaOrientador(e.general.edad);
+    }
+    bloqueModelos(&e);
+    bloqueMedios(&e);
+    bloqueSimple(&e, B_HISTORIA);
+    bloqueLema(&e);
+    bloqueSimple(&e, B_RECUERDOS);
+    bloqueEscuela(&e);
+    capturarCuestionarios(&e);
+    if (finEntrada) {
+        printf("\nFin de la entrada. Se interrumpio la entrevista.\n");
+        return;
+    }
+    mostrarEspejo(&e);
+    bloqueSimple(&e, B_CIERRE);
+    if (finEntrada) {
+        printf("\nFin de la entrada. Se interrumpio la entrevista.\n");
+        return;
+    }
+
+    calcularResultados(&e, &r);
+    construirId(&e, id, archivo);
+    imprimirInforme(stdout, &e, &r, id);
+    recomendarProgramas(&e, &r, top);
+    mejor = PROG[top[0]];
+
+    if (leerOpcion("\nDeseas guardar el informe en un archivo .txt? (S/N): ", "SN") == 'S') {
+        f = fopen(archivo, "w");
+        if (f == NULL) {
+            printf("  No se pudo crear '%s'. Revise los permisos de la carpeta.\n", archivo);
+        } else {
+            imprimirInforme(f, &e, &r, id);
+            escribirNarrativa(f, &e);
+            fclose(f);
+            printf("  Informe guardado en '%s' (contiene datos personales: custodiar).\n", archivo);
+        }
+    } else {
+        printf("  El informe no se guardo.\n");
+    }
+    if (e.guardaRegistro) {
+        registrarGrupal(&e, &r, id, &mejor);
+    }
+    if (leerOpcion("Deseas programar seguimientos a 15, 90 y 180 dias? (S/N): ", "SN") == 'S') {
+        programarSeguimiento(&e, id);
+    }
+    if (!finEntrada && modoOrientador) {
+        if (leerOpcion("Deseas ver la guia de interpretacion ahora? (S/N): ", "SN") == 'S') {
+            mostrarGuia();
+        }
+    }
+    printf("\nProceso finalizado. Recuerda: este analisis acompana la reflexion; la\n");
+    printf("decision final la construye el estudiante junto con su orientador(a) y su familia.\n");
+}
+
+int main(void)
+{
+    int op;
+    int extra;
+
+    cargarCatalogoBase();
+    extra = cargarProgramasCsv("programas.csv");
+    printf("=================================================================\n");
+    printf("   ORIENTACION VOCACIONAL - ENTREVISTA NARRATIVA + RIASEC\n");
+    printf("=================================================================\n");
+    if (extra > 0) {
+        printf("Catalogo regional cargado desde programas.csv (%d lineas).\n", extra);
+    } else {
+        printf("Sin programas.csv: la oferta regional aparecera 'sin verificar'.\n");
+    }
+    do {
+        printf("\n--- MENU PRINCIPAL ---\n");
+        printf("  1. Entrevista en modo estudiante\n");
+        printf("  2. Entrevista asistida por orientador (muestra la guia)\n");
+        printf("  3. Seguimientos pendientes\n");
+        printf("  4. Guia de interpretacion\n");
+        printf("  5. Salir\n");
+        op = leerEntero("Elige una opcion (1-5): ", 1, 5);
+        if (finEntrada) {
+            printf("\nFin de la entrada. Cerrando el programa.\n");
+            break;
+        }
+        switch (op) {
+        case 1:
+        case 2:
+            nuevaEntrevista(op == 2);
+            break;
+        case 3:
+            menuSeguimiento();
+            break;
+        case 4:
+            mostrarGuia();
+            break;
+        case 5:
+            printf("\nFin del proceso, que tenga buen dia, tarde o noche.\n");
+            break;
+        }
+    } while (op != 5 && !finEntrada);
+    return 0;
+}
